@@ -16,7 +16,9 @@ migrations, UI) before moving on.
 - [x] Prisma schema covering §25's full entity list + migration applied
 - [x] Auth.js wired up: Credentials provider, JWT sessions, Prisma adapter
 - [x] Signup (`/signup` + `/api/signup`) and login (`/login`) — working,
-      real password hashing (bcrypt, 12 rounds)
+      real password hashing (bcrypt, 12 rounds), verified against an
+      actual production build (`next build && next start`), not just
+      `next dev` — this caught a real bug (see below)
 - [x] Landing page (§7) — hero, "how we teach" section, curriculum
       preview, pricing, FAQ
 - [x] Minimal dashboard (§10) — continue-learning card, today's goal
@@ -36,6 +38,9 @@ migrations, UI) before moving on.
       needs them, not speculatively
 - [ ] Header/nav component (currently inlined in the landing page only;
       dashboard/learn pages have no persistent nav yet)
+- [ ] **Logout is not reachable from the UI at all** — `signOut()` from
+      `next-auth/react` is never called anywhere. Needs the nav/header
+      component above before it has anywhere to live.
 
 ## Phase 2 — Content engine
 
@@ -85,6 +90,12 @@ migrations, UI) before moving on.
 
 ## Known gaps / decisions to revisit
 
+- **Auth.js `trustHost: true`** — `next start` (production) 500'd every
+  auth request (`UntrustedHost`) until this was set; `next dev` never
+  surfaced it because Auth.js auto-trusts localhost in development. Fixed
+  in `src/lib/auth.ts`. Lesson: dev-mode testing alone does not validate
+  auth — always test signup/login against an actual production build
+  before calling an auth change done.
 - **Prisma version** — pinned to 6.x, see `docs/ARCHITECTURE.md` for why.
 - **`npm audit` high-severity advisory** in `deepmerge-ts` (transitive via
   `@prisma/config`) — dev-tool only, not runtime. Recheck periodically.
