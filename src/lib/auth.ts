@@ -43,6 +43,12 @@ if (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET) {
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(prisma),
   session: { strategy: "jwt" },
+  // Auth.js only auto-trusts the request Host header in development; in
+  // production it 500s every auth request unless told to trust it (or
+  // AUTH_URL is set to a fixed origin). We deploy behind platforms/proxies
+  // that set Host correctly (Vercel, or a reverse proxy we control), so
+  // trusting it here is safe — see https://errors.authjs.dev#untrustedhost.
+  trustHost: true,
   pages: {
     signIn: "/login",
   },
