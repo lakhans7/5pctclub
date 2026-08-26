@@ -1,0 +1,618 @@
+// 5pctclub — primary database schema.
+// See docs/ARCHITECTURE.md for the module boundaries this schema supports
+// and docs/CONTENT_GUIDELINES.md for why lessons/challenges/projects/system
+// design problems all carry `hook*` fields — every piece of teaching content
+// opens with a relatable real-world scenario before any theory.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Auth (Auth.js / @auth/prisma-adapter compatible)
+// ---------------------------------------------------------------------------
+
+enum UserRole {
+  LEARNER
+  ADMIN
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String? // null for OAuth-only accounts
+  role          UserRole  @default(LEARNER)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime? // soft delete — see section 26 of the product spec
+
+  accounts Account[]
+  sessions Session[]
+
+  profile      Profile?
+  subscription Subscription?
+
+  lessonProgress       LessonProgress[]
+  userSkills           UserSkill[]
+  challengeAttempts    ChallengeAttempt[]
+  projectProgress      ProjectProgress[]
+  systemDesignAttempts SystemDesignAttempt[]
+  aiSessions           AiSession[]
+  interviewSessions    InterviewSession[]
+  achievements         UserAchievement[]
+  notifications        Notification[]
+  notificationPrefs    NotificationPreference[]
+
+  @@index([email])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ---------------------------------------------------------------------------
+// Profile / onboarding
+// ---------------------------------------------------------------------------
+
+enum ExperienceLevel {
+  STUDENT
+  JUNIOR
+  MID
+  SENIOR
+  STAFF_PLUS
+}
+
+model Profile {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  bio             String?
+  experienceLevel ExperienceLevel?
+  currentRole     String?
+  targetRole      String?
+  languages       String[] // e.g. ["TypeScript", "Go", "Python"]
+  interests       String[] // e.g. ["system-design", "ai-engineering"]
+  learningGoals   String[]
+  dailyMinutes    Int? // available learning time per day, from onboarding
+
+  streakCount  Int       @default(0)
+  lastActiveAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Subscriptions / payments
+// ---------------------------------------------------------------------------
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+model Subscription {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  plan   SubscriptionPlan   @default(FREE)
+  status SubscriptionStatus @default(ACTIVE)
+
+  // Provider-agnostic — see src/lib/payments for the abstraction.
+  // "provider" lets us support Razorpay first and add others later
+  // without changing this schema.
+  provider               String? // e.g. "razorpay"
+  providerCustomerId     String?
+  providerSubscriptionId String?
+  currentPeriodEnd       DateTime?
+  cancelAtPeriodEnd      Boolean   @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Content hierarchy: Course -> Module -> Lesson
+// ---------------------------------------------------------------------------
+
+enum ContentStatus {
+  DRAFT
+  REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+enum Difficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+model Course {
+  id         String        @id @default(cuid())
+  slug       String        @unique
+  title      String
+  summary    String
+  status     ContentStatus @default(DRAFT)
+  orderIndex Int           @default(0)
+
+  modules Module[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([slug])
+}
+
+model Module {
+  id         String @id @default(cuid())
+  courseId   String
+  course     Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  slug       String
+  title      String
+  summary    String
+  orderIndex Int    @default(0)
+
+  lessons Lesson[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([courseId, slug])
+}
+
+model Lesson {
+  id         String        @id @default(cuid())
+  moduleId   String
+  module     Module        @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  slug       String
+  title      String
+  summary    String
+  status     ContentStatus @default(DRAFT)
+  difficulty Difficulty    @default(BEGINNER)
+  orderIndex Int           @default(0)
+
+  estimatedMinutes Int      @default(10)
+  prerequisiteIds  String[] // Lesson ids
+
+  // --- The opening hook (required pedagogy pattern — see
+  // docs/CONTENT_GUIDELINES.md). Every lesson must ground its theory in a
+  // concrete, relatable scenario before explaining the concept.
+  hookTitle    String // e.g. "Prime Day Sale"
+  hookScenario String @db.Text // the narrative — what happened, why it's relatable
+  hookQuestion String // the tension the scenario raises, answered by this lesson
+
+  // --- The theory, taught with the hook as the running example.
+  content String @db.Text // MDX
+
+  quiz     Json? // [{ question, options, correctIndex, explanation }]
+  diagrams Json? // structured diagram refs/specs, rendered client-side
+
+  relatedLessonIds String[]
+
+  progress LessonProgress[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([moduleId, slug])
+  @@index([slug])
+}
+
+enum ProgressStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+model LessonProgress {
+  id       String @id @default(cuid())
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId String
+  lesson   Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  status           ProgressStatus @default(NOT_STARTED)
+  timeSpentSeconds Int            @default(0)
+  quizScore        Int?
+  completedAt      DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, lessonId])
+}
+
+// ---------------------------------------------------------------------------
+// Skills
+// ---------------------------------------------------------------------------
+
+model Skill {
+  id       String @id @default(cuid())
+  slug     String @unique
+  name     String
+  category String // e.g. "System Design", "Databases", "AI Engineering"
+
+  userSkills UserSkill[]
+}
+
+model UserSkill {
+  id      String @id @default(cuid())
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skillId String
+  skill   Skill  @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  score     Int      @default(0) // 0-100, drives the skill map (section 23)
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, skillId])
+}
+
+// ---------------------------------------------------------------------------
+// Challenges (section 18/56) — includes debugging/production incidents (19)
+// ---------------------------------------------------------------------------
+
+enum ChallengeCategory {
+  SYSTEM_DESIGN
+  BACKEND
+  AI_ENGINEERING
+  DEBUGGING
+  DSA
+  DATABASE
+  API_DESIGN
+}
+
+model Challenge {
+  id         String            @id @default(cuid())
+  slug       String            @unique
+  title      String
+  category   ChallengeCategory
+  difficulty Difficulty        @default(BEGINNER)
+  status     ContentStatus     @default(DRAFT)
+
+  // Same opening-hook pattern as Lesson. For DEBUGGING/production-incident
+  // challenges, the hook scenario *is* the incident narrative (metrics,
+  // logs, the on-call page) — the scenario and the problem are the same
+  // thing, which is the point.
+  hookTitle    String
+  hookScenario String @db.Text
+  hookQuestion String
+
+  problemStatement String  @db.Text
+  constraints      String?
+  hints            Json? // string[]
+  solution         String  @db.Text
+  testCases        Json? // structured, category-dependent
+
+  attempts ChallengeAttempt[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  PASSED
+  FAILED
+}
+
+model ChallengeAttempt {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challengeId String
+  challenge   Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  attemptNumber   Int           @default(1)
+  status          AttemptStatus @default(IN_PROGRESS)
+  submittedAnswer String?       @db.Text
+  score           Int?
+  aiFeedback      String?       @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, challengeId])
+}
+
+// ---------------------------------------------------------------------------
+// Projects (AI Project Builder — section 16)
+// ---------------------------------------------------------------------------
+
+model Project {
+  id     String        @id @default(cuid())
+  slug   String        @unique
+  title  String
+  status ContentStatus @default(DRAFT)
+
+  hookTitle    String
+  hookScenario String @db.Text
+  hookQuestion String
+
+  description String @db.Text
+  milestones  Json // [{ title, description, order }]
+
+  progress ProjectProgress[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ProjectProgress {
+  id        String  @id @default(cuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  currentMilestone Int            @default(0)
+  status           ProgressStatus @default(NOT_STARTED)
+  decisionsLog     Json? // engineering decisions the learner made, for review
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, projectId])
+}
+
+// ---------------------------------------------------------------------------
+// System Design practice (sections 13-14, 44-46)
+// ---------------------------------------------------------------------------
+
+model SystemDesignProblem {
+  id         String        @id @default(cuid())
+  slug       String        @unique
+  title      String
+  status     ContentStatus @default(DRAFT)
+  difficulty Difficulty    @default(INTERMEDIATE)
+
+  hookTitle    String
+  hookScenario String @db.Text
+  hookQuestion String
+
+  requirements Json // { users, dau, requestsPerDay, ... } — shown to the learner
+
+  attempts SystemDesignAttempt[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SystemDesignAttempt {
+  id        String              @id @default(cuid())
+  userId    String
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problemId String
+  problem   SystemDesignProblem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  version          Int  @default(1) // section 46 — version history
+  architectureJson Json // canvas state: nodes, edges, labels
+
+  overallScore         Int?
+  scalabilityScore     Int?
+  availabilityScore    Int?
+  databaseScore        Int?
+  cachingScore         Int?
+  failureHandlingScore Int?
+  securityScore        Int?
+  aiFeedback           Json? // structured per-category explanation
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, problemId])
+}
+
+// ---------------------------------------------------------------------------
+// AI sessions (Mentor, Product Builder, Coding Agent) — sections 15-17, 41-42
+// ---------------------------------------------------------------------------
+
+enum AiSessionType {
+  MENTOR
+  PRODUCT_BUILDER
+  CODING_AGENT
+  INTERVIEWER
+}
+
+model AiSession {
+  id     String        @id @default(cuid())
+  userId String
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type   AiSessionType
+
+  context Json? // e.g. { lessonId, challengeId, projectId } for grounding
+
+  messages AiMessage[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum AiMessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+model AiMessage {
+  id        String        @id @default(cuid())
+  sessionId String
+  session   AiSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role      AiMessageRole
+  content   String        @db.Text
+
+  provider   String? // e.g. "anthropic", "openai" — see src/lib/ai
+  model      String?
+  tokenCount Int?
+  costUsd    Decimal? @db.Decimal(10, 6)
+
+  createdAt DateTime @default(now())
+
+  @@index([sessionId])
+}
+
+// ---------------------------------------------------------------------------
+// AI Interviewer (section 21)
+// ---------------------------------------------------------------------------
+
+enum InterviewType {
+  CODING
+  SYSTEM_DESIGN
+  BACKEND
+  AI_ENGINEERING
+  BEHAVIORAL
+}
+
+model Interview {
+  id    String        @id @default(cuid())
+  slug  String        @unique
+  title String
+  type  InterviewType
+
+  sessions InterviewSession[]
+
+  createdAt DateTime @default(now())
+}
+
+enum InterviewSessionStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+model InterviewSession {
+  id          String                 @id @default(cuid())
+  userId      String
+  user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interviewId String
+  interview   Interview              @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  status      InterviewSessionStatus @default(IN_PROGRESS)
+
+  transcript Json? // [{ role, content, ts }]
+
+  scores InterviewScore[]
+
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+
+  @@index([userId, interviewId])
+}
+
+model InterviewScore {
+  id                 String           @id @default(cuid())
+  interviewSessionId String
+  interviewSession   InterviewSession @relation(fields: [interviewSessionId], references: [id], onDelete: Cascade)
+
+  category String // e.g. "communication", "problem-solving", "depth"
+  score    Int
+  feedback String @db.Text
+}
+
+// ---------------------------------------------------------------------------
+// Achievements / notifications (sections 9, 23, 32)
+// ---------------------------------------------------------------------------
+
+model Achievement {
+  id          String  @id @default(cuid())
+  slug        String  @unique
+  title       String
+  description String
+  icon        String?
+
+  users UserAchievement[]
+}
+
+model UserAchievement {
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievementId String
+  achievement   Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  earnedAt      DateTime    @default(now())
+
+  @@unique([userId, achievementId])
+}
+
+enum NotificationType {
+  LEARNING_REMINDER
+  DAILY_CHALLENGE
+  STREAK_REMINDER
+  NEW_CONTENT
+  SUBSCRIPTION
+  INTERVIEW_REMINDER
+}
+
+model Notification {
+  id     String           @id @default(cuid())
+  userId String
+  user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type   NotificationType
+  title  String
+  body   String
+  read   Boolean          @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, read])
+}
+
+model NotificationPreference {
+  id      String           @id @default(cuid())
+  userId  String
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type    NotificationType
+  enabled Boolean          @default(true)
+
+  @@unique([userId, type])
+}
