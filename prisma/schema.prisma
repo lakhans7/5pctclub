@@ -9,17 +9,33 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  // Pooled (pgbouncer) connection for the serverless app runtime.
+  url       = env("DATABASE_URL")
+  // Direct connection for `prisma migrate` / introspection (set in prod by
+  // the Vercel Postgres integration; for local dev point it at the same DB).
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 // ---------------------------------------------------------------------------
 // Auth (Auth.js / @auth/prisma-adapter compatible)
 // ---------------------------------------------------------------------------
 
+// Learner + four additive admin roles (ADMIN_SPEC §1). `ADMIN` is retained as
+// an alias for SUPER_ADMIN so existing sessions/seed data keep working.
 enum UserRole {
   LEARNER
+  SUPPORT
+  CONTENT_EDITOR
+  ANALYST
+  SUPER_ADMIN
   ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DELETION_SCHEDULED
 }
 
 model User {
@@ -31,12 +47,23 @@ model User {
   passwordHash  String? // null for OAuth-only accounts
   role          UserRole  @default(LEARNER)
 
+  // Admin-managed account lifecycle (ADMIN_SPEC §4.3)
+  status              AccountStatus @default(ACTIVE)
+  suspendedReason     String?
+  deletionScheduledAt DateTime?
+
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime? // soft delete — see section 26 of the product spec
 
   accounts Account[]
   sessions Session[]
+
+  auditEvents      AuditEvent[]  @relation("AuditActor")
+  authoredLessons  Lesson[]      @relation("LessonAuthor")
+  editedLessons    Lesson[]      @relation("LessonLastEditor")
+  lessonVersions   LessonVersion[] @relation("LessonVersionAuthor")
+  reviewedVersions LessonVersion[] @relation("LessonVersionReviewer")
 
   profile      Profile?
   subscription Subscription?
@@ -240,13 +267,70 @@ model Lesson {
 
   relatedLessonIds String[]
 
+  // --- Editorial workflow (ADMIN_SPEC §3). Draft → In Review → Published →
+  // Archived, enforced in the API. An author cannot approve their own content.
+  currentVersion   Int       @default(1)
+  publishedAt      DateTime?
+  rejectionReason  String?
+  authorId         String?
+  author           User?     @relation("LessonAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  lastEditorId     String?
+  lastEditor       User?     @relation("LessonLastEditor", fields: [lastEditorId], references: [id], onDelete: SetNull)
+
   progress LessonProgress[]
+  versions LessonVersion[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([moduleId, slug])
   @@index([slug])
+  @@index([status])
+}
+
+// Immutable snapshot created on every publish (ADMIN_SPEC §3 "Versioning").
+// History is append-only; a rollback creates a new version, never rewrites.
+model LessonVersion {
+  id        String   @id @default(cuid())
+  lessonId  String
+  lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  version   Int
+  snapshot  Json // full lesson state at publish time
+
+  authorId   String?
+  author     User?   @relation("LessonVersionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  reviewerId String?
+  reviewer   User?   @relation("LessonVersionReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  note       String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([lessonId, version])
+}
+
+// Append-only audit trail (ADMIN_SPEC §7). Written in the same transaction as
+// the mutation it records; if the audit write fails, the mutation rolls back.
+model AuditEvent {
+  id          String   @id @default(cuid())
+  actorId     String?
+  actor       User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorRole   String
+  action      String // 'user.suspend', 'content.publish', …
+  targetType  String
+  targetId    String?
+  before      Json?
+  after       Json?
+  reason      String?
+  ip          String?
+  userAgent   String?
+  requestId   String
+  environment String
+
+  createdAt DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId, createdAt])
+  @@index([action, createdAt])
 }
 
 enum ProgressStatus {

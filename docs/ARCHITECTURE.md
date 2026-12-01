@@ -103,11 +103,43 @@ and every piece of content still has to go through the hook-first rewrite
 in `docs/CONTENT_GUIDELINES.md` regardless of source material, since the
 PDFs are written in traditional "definition first" style.
 
+## Companion specs (added later)
+
+`docs/IMPLEMENTATION_SPEC.md`, `docs/ADMIN_SPEC.md`, and
+`docs/ARCHITECTURE copy.md` (the "substrate" system-architecture baseline)
+were added after this file. They describe the client surfaces and the
+backend in more concrete detail. Where they conflict with this file,
+`ARCHITECTURE copy.md` wins on system design; this file remains the record
+of the *concrete* stack choices (Next 16, Prisma 6, npm, local Postgres).
+The product name stays **5pctclub**; "substrate" is the design-system /
+architecture-baseline name.
+
+## New module directories
+
+```
+src/
+  components/ui/      # substrate primitives (IMPLEMENTATION_SPEC §2)
+  components/app/      # authenticated learner surfaces (nav, dashboard, reader, mentor)
+  components/admin/    # admin console chrome, editor, user actions
+  lib/
+    skill.ts           # skill-tone derivation, greeting-by-time (pure, testable)
+    learning/dashboard.ts   # server-side dashboard composition
+    ai/                # provider abstraction, gateway, context assembly
+    admin/             # RBAC matrix, per-request guard, transactional audit, content workflow
+prisma/
+  content/            # typed curriculum manifest — the source of truth for seeded content
+```
+
 ## Current implementation status
 
-See `docs/ROADMAP.md` for the phase-by-phase tracker. Short version as of
-this writing: Phase 1 foundation is partially built — design tokens,
-landing page, Prisma schema + migration, Credentials-based signup/login,
-a minimal dashboard, and a working lesson reader with two reference
-lessons. Email verification, password reset, onboarding, OAuth (keys not
-configured), and the full component library are not yet built.
+See `docs/ROADMAP.md` for the phase-by-phase tracker. Short version: the
+substrate design system and component library are built; the authenticated
+learner app (Home / Learn / Practice / Profile / lesson reader / AI Mentor)
+runs against real Prisma data; the AI mentor streams through a provider
+abstraction with a dev provider; the admin console has RBAC + transactional
+audit + a working content-workflow state machine + Users + read-only
+Overview/Subscriptions/AI-Usage/Analytics. The curriculum manifest holds 78
+lessons (every one with a hand-written hook) and 16 challenges. Not built:
+email verification, password reset, onboarding capture UI, OAuth, admin 2FA,
+payments, the diagram editor, interviewer, Listen Mode, and the automated
+test suite.

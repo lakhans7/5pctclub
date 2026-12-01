@@ -1,69 +1,86 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
+import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { Container } from "@/components/ui/Container";
-import { Badge } from "@/components/ui/Badge";
+import { TrackAccordion, type TrackVM } from "@/components/app/TrackAccordion";
+
+export const metadata = { title: "Learn" };
 
 export default async function LearnPage() {
-  const courses = await prisma.course.findMany({
-    where: { status: "PUBLISHED" },
-    orderBy: { orderIndex: "asc" },
-    include: {
-      modules: {
-        orderBy: { orderIndex: "asc" },
-        include: {
-          lessons: {
-            where: { status: "PUBLISHED" },
-            orderBy: { orderIndex: "asc" },
+  const session = await auth();
+  if (!session?.user?.id) redirect("/login");
+
+  const [courses, progress] = await Promise.all([
+    prisma.course.findMany({
+      where: { status: "PUBLISHED" },
+      orderBy: { orderIndex: "asc" },
+      include: {
+        modules: {
+          orderBy: { orderIndex: "asc" },
+          include: {
+            lessons: {
+              where: { status: "PUBLISHED" },
+              orderBy: { orderIndex: "asc" },
+            },
           },
         },
       },
-    },
-  });
+    }),
+    prisma.lessonProgress.findMany({
+      where: { userId: session.user.id, status: "COMPLETED" },
+      select: { lessonId: true },
+    }),
+  ]);
+
+  const done = new Set(progress.map((p) => p.lessonId));
 
   return (
-    <Container className="py-12">
-      <h1 className="mb-10 text-2xl font-semibold tracking-tight">Learn</h1>
+    <main className="anim-view-enter mx-auto w-full max-w-3xl px-5 py-8">
+      <h1 className="t-display-lg mb-6">Learn</h1>
 
-      <div className="flex flex-col gap-10">
-        {courses.map((course) => (
-          <div key={course.id}>
-            <h2 className="mb-1 text-lg font-semibold">{course.title}</h2>
-            <p className="mb-4 text-sm text-text-muted">{course.summary}</p>
+      {courses.length === 0 ? (
+        <p className="t-body text-text-muted">
+          No tracks published yet — run <code>npm run db:seed</code>.
+        </p>
+      ) : (
+        <div className="space-y-10">
+          {courses.map((course) => {
+            const tracks: TrackVM[] = course.modules.map((m) => {
+              let currentSet = false;
+              const lessons = m.lessons.map((l) => {
+                const completed = done.has(l.id);
+                const current = !completed && !currentSet ? ((currentSet = true), true) : false;
+                return {
+                  slug: l.slug,
+                  title: l.title,
+                  estimatedMinutes: l.estimatedMinutes,
+                  href: `/learn/${course.slug}/${m.slug}/${l.slug}`,
+                  completed,
+                  current,
+                };
+              });
+              const doneCount = lessons.filter((l) => l.completed).length;
+              return {
+                id: m.id,
+                title: m.title,
+                summary: m.summary,
+                moduleTitle: m.title,
+                lessons,
+                pct: lessons.length
+                  ? Math.round((doneCount / lessons.length) * 100)
+                  : 0,
+              };
+            });
 
-            <div className="flex flex-col gap-6">
-              {course.modules.map((mod) => (
-                <div key={mod.id}>
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-text-faint">
-                    {mod.title}
-                  </p>
-                  <div className="flex flex-col divide-y divide-border rounded-[var(--radius-lg)] border border-border bg-surface">
-                    {mod.lessons.map((lesson) => (
-                      <Link
-                        key={lesson.id}
-                        href={`/learn/${course.slug}/${mod.slug}/${lesson.slug}`}
-                        className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-bg-subtle"
-                      >
-                        <div>
-                          <p className="font-medium">{lesson.title}</p>
-                          <p className="text-sm text-text-muted">{lesson.summary}</p>
-                        </div>
-                        <Badge>{lesson.estimatedMinutes} min</Badge>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-
-        {courses.length === 0 && (
-          <p className="text-text-muted">
-            No published courses yet — run{" "}
-            <code className="rounded bg-bg-subtle px-1.5 py-0.5">npm run db:seed</code>.
-          </p>
-        )}
-      </div>
-    </Container>
+            return (
+              <section key={course.id}>
+                <h2 className="t-display-sm">{course.title}</h2>
+                <p className="t-body-sm mb-4 mt-1 text-text-muted">{course.summary}</p>
+                <TrackAccordion tracks={tracks} />
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </main>
   );
 }

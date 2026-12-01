@@ -1,86 +1,94 @@
-import { notFound } from "next/navigation";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { Badge } from "@/components/ui/Badge";
-import { Container } from "@/components/ui/Container";
+import { Tag, difficultyTone } from "@/components/ui/Tag";
+import { LessonActions } from "@/components/app/LessonActions";
 
 interface Props {
   params: Promise<{ courseSlug: string; moduleSlug: string; lessonSlug: string }>;
 }
 
+interface QuizItem {
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export async function generateMetadata({ params }: Props) {
+  const { lessonSlug } = await params;
+  const lesson = await prisma.lesson.findFirst({
+    where: { slug: lessonSlug },
+    select: { title: true },
+  });
+  return { title: lesson?.title ?? "Lesson" };
+}
+
 export default async function LessonPage({ params }: Props) {
+  const session = await auth();
+  if (!session?.user?.id) redirect("/login");
+
   const { courseSlug, moduleSlug, lessonSlug } = await params;
 
   const lesson = await prisma.lesson.findFirst({
     where: {
       slug: lessonSlug,
-      module: {
-        slug: moduleSlug,
-        course: { slug: courseSlug },
-      },
+      module: { slug: moduleSlug, course: { slug: courseSlug } },
     },
     include: { module: { include: { course: true } } },
   });
-
   if (!lesson) notFound();
 
-  const quiz = lesson.quiz as
-    | { question: string; options: string[]; correctIndex: number; explanation: string }[]
-    | null;
+  const progress = await prisma.lessonProgress.findUnique({
+    where: { userId_lessonId: { userId: session.user.id, lessonId: lesson.id } },
+  });
+
+  // Record a visit as IN_PROGRESS (so "Continue learning" has a target).
+  if (!progress) {
+    await prisma.lessonProgress.create({
+      data: { userId: session.user.id, lessonId: lesson.id, status: "IN_PROGRESS" },
+    });
+  }
+
+  const quiz = (lesson.quiz as QuizItem[] | null) ?? null;
+  const isComplete = progress?.status === "COMPLETED";
 
   return (
-    <Container className="py-12">
-      <div className="mx-auto max-w-2xl">
-        <div className="mb-6 flex items-center gap-3 text-sm text-text-muted">
-          <span>{lesson.module.course.title}</span>
-          <span>/</span>
-          <span>{lesson.module.title}</span>
-        </div>
+    <main className="anim-view-enter mx-auto w-full max-w-2xl px-5 py-10">
+      <nav className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text-faint">
+        <Link href="/learn" className="hover:text-text-muted">
+          Learn
+        </Link>
+        <span>/</span>
+        <span>{lesson.module.course.title}</span>
+        <span>/</span>
+        <span>{lesson.module.title.replace(/^Level \d+ · /, "")}</span>
+      </nav>
 
-        <div className="mb-8 flex flex-wrap items-center gap-3">
-          <Badge>{lesson.difficulty}</Badge>
-          <Badge>{lesson.estimatedMinutes} min</Badge>
-        </div>
-
-        <h1 className="mb-8 text-3xl font-semibold tracking-tight md:text-4xl">
-          {lesson.title}
-        </h1>
-
-        <article className="prose-article">
-          <div className="hook">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-accent">
-              {lesson.hookTitle}
-            </p>
-            <div className="whitespace-pre-line text-[0.98rem] leading-relaxed">
-              {lesson.hookScenario}
-            </div>
-            <p className="mt-3 font-medium">{lesson.hookQuestion}</p>
-          </div>
-
-          <ReactMarkdown>{lesson.content}</ReactMarkdown>
-        </article>
-
-        {quiz && quiz.length > 0 && (
-          <div className="mt-12 rounded-[var(--radius-lg)] border border-border bg-bg-subtle p-6">
-            <h2 className="mb-4 text-lg font-semibold">Quick check</h2>
-            {quiz.map((q, i) => (
-              <div key={i} className="mb-4 last:mb-0">
-                <p className="mb-3 font-medium">{q.question}</p>
-                <div className="flex flex-col gap-2">
-                  {q.options.map((opt, oi) => (
-                    <div
-                      key={oi}
-                      className="rounded-[var(--radius-md)] border border-border bg-surface px-4 py-2.5 text-sm"
-                    >
-                      {opt}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        <Tag tone={difficultyTone(lesson.difficulty)}>{lesson.difficulty}</Tag>
+        <span className="t-mono-data text-text-faint">{lesson.estimatedMinutes} min</span>
+        {isComplete && <Tag tone="done">Completed</Tag>}
       </div>
-    </Container>
+
+      <h1 className="mb-8 font-[var(--font-display)] text-[28px] font-semibold leading-tight tracking-tight">
+        {lesson.title}
+      </h1>
+
+      <article className="prose-article">
+        <div className="hook">
+          <p className="mb-1 t-mono-label text-indigo">{lesson.hookTitle}</p>
+          <div className="whitespace-pre-line">{lesson.hookScenario}</div>
+          <p className="mt-3 font-semibold">{lesson.hookQuestion}</p>
+        </div>
+
+        <ReactMarkdown remarkPlugins={[remarkGfm]}>{lesson.content}</ReactMarkdown>
+      </article>
+
+      <LessonActions lessonId={lesson.id} initiallyComplete={isComplete} quiz={quiz} />
+    </main>
   );
 }

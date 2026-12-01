@@ -1,137 +1,236 @@
 @import "tailwindcss";
 
-/* Manual dark mode toggle (class-based) in addition to system preference —
-   see src/components/theme/ once the toggle UI is built (Phase 1 follow-up). */
+/* ============================================================================
+   substrate — design system
+   Single source of truth for tokens. Implements IMPLEMENTATION_SPEC.md §1.
+   Mobile "dp" values are treated as px here; layouts are responsive, not fixed.
+   Both themes are defined together — dark mode is not a later pass.
+   ========================================================================== */
+
+/* Theme strategy: an explicit choice adds `.light` / `.dark` on <html>
+   (ThemeProvider writes it); with neither class, follow the OS setting. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  /* ---- Surfaces ---- */
-  --color-bg: #ffffff;
-  --color-bg-subtle: #fafaf9;
+  /* ---- Color — light (IMPLEMENTATION_SPEC §1.1) ---- */
+  --color-bg: #fafaf9;
   --color-surface: #ffffff;
-  --color-border: #e7e5e4;
+  --color-border: #e7e5e0;
+  --color-border-soft: #f0efeb;
+
+  --color-text: #1c1e22;
+  --color-text-muted: #6b6e75;
+  --color-text-faint: #8a8d94; /* darkened from spec #A2A5AB to pass 4.5:1 on --color-bg (§8) */
+
+  --color-indigo: #4a56c7;
+  --color-indigo-soft: #eef0fc;
+  --color-teal: #1e9e77;
+  --color-teal-soft: #e6f5ef;
+  --color-amber: #b0700c;
+  --color-amber-soft: #fbf1df;
+  --color-danger: #c24a34;
+  --color-danger-soft: #fbe4e1;
+
+  /* Aliases kept so pre-substrate pages (landing, auth) keep compiling. */
+  --color-bg-subtle: var(--color-bg);
   --color-border-strong: #d6d3d1;
-
-  /* ---- Text ---- */
-  --color-text: #1c1917;
-  --color-text-muted: #57534e;
-  --color-text-faint: #a8a29e;
-
-  /* ---- Accent (restrained — one accent, used sparingly) ---- */
-  --color-accent: #5b5bd6;
-  --color-accent-strong: #4646ad;
+  --color-accent: var(--color-indigo);
+  --color-accent-strong: #3d47a8;
   --color-accent-foreground: #ffffff;
-  --color-accent-subtle: #f0f0fc;
+  --color-accent-subtle: var(--color-indigo-soft);
+  --color-success: var(--color-teal);
+  --color-warning: var(--color-amber);
+  --color-code-bg: #f4f4f2;
+  --color-code-text: #1c1e22;
 
-  /* ---- Semantic ---- */
-  --color-success: #16794f;
-  --color-warning: #b45309;
-  --color-danger: #b91c1c;
-
-  /* ---- Code ---- */
-  --color-code-bg: #f5f5f4;
-  --color-code-text: #1c1917;
-
-  /* ---- Shape ---- */
-  --radius-sm: 6px;
+  /* ---- Radius (§1.3) ---- */
+  --radius-sm: 5px;
   --radius-md: 10px;
   --radius-lg: 14px;
+  --radius-xl: 16px;
+  --radius-2xl: 18px;
+  --radius-sheet: 24px;
+  --radius-pill: 9999px;
 
-  /* ---- Shadow (subtle, never decorative) ---- */
-  --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.06);
-  --shadow-md: 0 4px 16px rgba(28, 25, 23, 0.08);
+  /* ---- Elevation (§1.3) — cards are flat, only FAB + sheets cast shadow ---- */
+  --shadow-sm: 0 1px 2px rgba(28, 30, 34, 0.05);
+  --shadow-md: 0 8px 24px -6px rgba(28, 30, 34, 0.12);
+  --shadow-fab: 0 8px 18px -4px rgba(74, 86, 199, 0.5);
+  --shadow-sheet: 0 -12px 40px -8px rgba(10, 10, 12, 0.25);
+
+  /* ---- Motion (§1.4) ---- */
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --ease-sheet: cubic-bezier(0.2, 0.9, 0.25, 1);
+  --ease-fill: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.dark {
-  --color-bg: #0c0a09;
-  --color-bg-subtle: #131110;
-  --color-surface: #171513;
-  --color-border: #29241f;
-  --color-border-strong: #3a332b;
+/* Explicit light choice — pin the light palette even if the OS is dark. */
+:root.light {
+  color-scheme: light;
+}
 
-  --color-text: #f5f5f4;
-  --color-text-muted: #a8a29e;
-  --color-text-faint: #6b645d;
+/* OS dark, when the user has made no explicit choice. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --color-bg: #15171c;
+    --color-surface: #1b1e25;
+    --color-border: #2a2e38;
+    --color-border-soft: #20232c;
 
-  --color-accent: #8b8bf0;
-  --color-accent-strong: #a5a5f5;
-  --color-accent-foreground: #0c0a09;
-  --color-accent-subtle: #1c1c3d;
+    --color-text: #edeef2;
+    --color-text-muted: #9599a6;
+    --color-text-faint: #7d818e; /* lightened from spec #666B7A for 4.5:1 on --color-bg */
 
-  --color-success: #4ade80;
-  --color-warning: #fbbf24;
-  --color-danger: #f87171;
+    --color-indigo: #7c87f0;
+    --color-indigo-soft: #262b4a;
+    --color-teal: #3fce9e;
+    --color-teal-soft: #173b31;
+    --color-amber: #e3a94b;
+    --color-amber-soft: #3a2c10;
+    --color-danger: #e8785e;
+    --color-danger-soft: #3d211b;
 
-  --color-code-bg: #1c1917;
-  --color-code-text: #f5f5f4;
+    --color-bg-subtle: var(--color-bg);
+    --color-border-strong: #3a4050;
+    --color-accent-strong: #99a2f5;
+    --color-accent-foreground: #15171c;
+    --color-code-bg: #22262f;
+    --color-code-text: #edeef2;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 8px 24px -6px rgba(0, 0, 0, 0.5);
+    --shadow-sheet: 0 -12px 40px -8px rgba(0, 0, 0, 0.6);
+
+    color-scheme: dark;
+  }
+}
+
+/* Explicit dark choice — wins in both directions. */
+:root.dark {
+  --color-bg: #15171c;
+  --color-surface: #1b1e25;
+  --color-border: #2a2e38;
+  --color-border-soft: #20232c;
+
+  --color-text: #edeef2;
+  --color-text-muted: #9599a6;
+  --color-text-faint: #7d818e;
+
+  --color-indigo: #7c87f0;
+  --color-indigo-soft: #262b4a;
+  --color-teal: #3fce9e;
+  --color-teal-soft: #173b31;
+  --color-amber: #e3a94b;
+  --color-amber-soft: #3a2c10;
+  --color-danger: #e8785e;
+  --color-danger-soft: #3d211b;
+
+  --color-bg-subtle: var(--color-bg);
+  --color-border-strong: #3a4050;
+  --color-accent-strong: #99a2f5;
+  --color-accent-foreground: #15171c;
+  --color-code-bg: #22262f;
+  --color-code-text: #edeef2;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 8px 24px -6px rgba(0, 0, 0, 0.5);
+  --shadow-sheet: 0 -12px 40px -8px rgba(0, 0, 0, 0.6);
+
+  color-scheme: dark;
 }
 
+/* ---- Expose tokens to Tailwind utilities (bg-surface, text-text-muted, …) ---- */
 @theme inline {
   --color-bg: var(--color-bg);
   --color-bg-subtle: var(--color-bg-subtle);
   --color-surface: var(--color-surface);
   --color-border: var(--color-border);
+  --color-border-soft: var(--color-border-soft);
   --color-border-strong: var(--color-border-strong);
 
   --color-text: var(--color-text);
   --color-text-muted: var(--color-text-muted);
   --color-text-faint: var(--color-text-faint);
 
+  --color-indigo: var(--color-indigo);
+  --color-indigo-soft: var(--color-indigo-soft);
+  --color-teal: var(--color-teal);
+  --color-teal-soft: var(--color-teal-soft);
+  --color-amber: var(--color-amber);
+  --color-amber-soft: var(--color-amber-soft);
+  --color-danger: var(--color-danger);
+  --color-danger-soft: var(--color-danger-soft);
+
   --color-accent: var(--color-accent);
   --color-accent-strong: var(--color-accent-strong);
   --color-accent-foreground: var(--color-accent-foreground);
   --color-accent-subtle: var(--color-accent-subtle);
-
   --color-success: var(--color-success);
   --color-warning: var(--color-warning);
-  --color-danger: var(--color-danger);
-
   --color-code-bg: var(--color-code-bg);
   --color-code-text: var(--color-code-text);
 
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);
   --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-2xl: var(--radius-2xl);
+  --radius-sheet: var(--radius-sheet);
+  --radius-pill: var(--radius-pill);
 
   --shadow-sm: var(--shadow-sm);
   --shadow-md: var(--shadow-md);
+  --shadow-fab: var(--shadow-fab);
+  --shadow-sheet: var(--shadow-sheet);
 
-  --font-sans: var(--font-geist-sans);
-  --font-serif: var(--font-source-serif);
-  --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  --font-serif: var(--font-source-serif), Georgia, "Times New Roman", serif;
 }
 
 * {
   border-color: var(--color-border);
 }
 
-html {
-  color-scheme: light;
-}
-
-html.dark {
-  color-scheme: dark;
-}
-
 body {
   background: var(--color-bg);
   color: var(--color-text);
-  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* ---------------------------------------------------------------------
-   Article typography — the most important surface in the product
-   (see docs/DESIGN_SYSTEM.md, section "Article experience"). Narrow
-   measure, serif body text, generous line height, restrained styling.
-   ------------------------------------------------------------------- */
+/* ============================================================================
+   Typography scale (IMPLEMENTATION_SPEC §1.2). Component-facing vocabulary so
+   screens never hand-pick a font size or weight.
+   ========================================================================== */
+
+.t-display-lg { font-family: var(--font-display); font-size: 1.375rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+.t-display-md { font-family: var(--font-display); font-size: 1.2rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.005em; }
+.t-display-sm { font-family: var(--font-display); font-size: 1rem; font-weight: 600; line-height: 1.3; }
+
+.t-body-lg { font-family: var(--font-sans); font-size: 0.95rem; font-weight: 400; line-height: 1.55; }
+.t-body    { font-family: var(--font-sans); font-size: 0.875rem; font-weight: 400; line-height: 1.55; }
+.t-body-sm { font-family: var(--font-sans); font-size: 0.78rem; font-weight: 400; line-height: 1.45; }
+
+.t-label-lg { font-family: var(--font-sans); font-size: 0.95rem; font-weight: 600; line-height: 1.2; }
+.t-label-md { font-family: var(--font-sans); font-size: 0.875rem; font-weight: 600; line-height: 1.2; }
+.t-label-sm { font-family: var(--font-sans); font-size: 0.7rem; font-weight: 600; line-height: 1.2; }
+
+.t-mono-label { font-family: var(--font-mono); font-size: 0.7rem; font-weight: 400; line-height: 1.2; text-transform: uppercase; letter-spacing: 0.05em; }
+.t-mono-data  { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 400; line-height: 1.2; }
+.t-mono-tag   { font-family: var(--font-mono); font-size: 0.625rem; font-weight: 500; line-height: 1.2; text-transform: uppercase; letter-spacing: 0.04em; }
+
+/* ============================================================================
+   Article typography — the lesson reader. Narrow measure, serif body,
+   restrained styling. The hook callout is visually distinct on purpose.
+   ========================================================================== */
 
 .prose-article {
   max-width: 42rem;
-  font-family: var(--font-serif), Georgia, serif;
-  font-size: 1.125rem;
+  font-family: var(--font-serif);
+  font-size: 1.1rem;
   line-height: 1.75;
   color: var(--color-text);
 }
@@ -139,73 +238,102 @@ body {
 .prose-article h1,
 .prose-article h2,
 .prose-article h3 {
-  font-family: var(--font-sans), sans-serif;
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--color-text);
 }
 
-.prose-article h2 {
-  margin-top: 2.5em;
-  margin-bottom: 0.6em;
-  font-size: 1.5rem;
-}
-
-.prose-article h3 {
-  margin-top: 2em;
-  margin-bottom: 0.5em;
-  font-size: 1.2rem;
-}
-
-.prose-article p {
-  margin-top: 1.4em;
-  margin-bottom: 1.4em;
-}
+.prose-article h2 { margin-top: 2.5em; margin-bottom: 0.6em; font-size: 1.45rem; }
+.prose-article h3 { margin-top: 2em; margin-bottom: 0.5em; font-size: 1.18rem; }
+.prose-article p { margin-top: 1.35em; margin-bottom: 1.35em; }
+.prose-article ul,
+.prose-article ol { margin: 1.35em 0; padding-left: 1.4em; }
+.prose-article li { margin: 0.5em 0; }
+.prose-article li::marker { color: var(--color-text-faint); }
+.prose-article strong { font-weight: 600; }
+.prose-article a { color: var(--color-indigo); text-decoration: underline; text-underline-offset: 2px; }
 
 .prose-article code {
-  font-family: var(--font-mono), monospace;
+  font-family: var(--font-mono);
   background: var(--color-code-bg);
   color: var(--color-code-text);
-  padding: 0.15em 0.4em;
+  padding: 0.13em 0.38em;
   border-radius: var(--radius-sm);
-  font-size: 0.88em;
+  font-size: 0.84em;
 }
 
 .prose-article pre {
-  font-family: var(--font-mono), monospace;
+  font-family: var(--font-mono);
   background: var(--color-code-bg);
   color: var(--color-code-text);
   padding: 1em 1.25em;
   border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
   overflow-x: auto;
-  font-size: 0.9rem;
+  font-size: 0.86rem;
   line-height: 1.6;
 }
-
-.prose-article pre code {
-  background: none;
-  padding: 0;
-}
+.prose-article pre code { background: none; padding: 0; font-size: inherit; }
 
 .prose-article blockquote {
-  border-left: 3px solid var(--color-accent);
+  border-left: 3px solid var(--color-indigo);
   padding-left: 1.1em;
   font-style: italic;
   color: var(--color-text-muted);
 }
 
-/* The opening "hook" callout — every lesson/challenge starts here.
-   Visually distinct from the rest of the article on purpose: it signals
-   "this is the concrete scenario," not the theory. */
+.prose-article table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-sans);
+  font-size: 0.9rem;
+  margin: 1.5em 0;
+}
+.prose-article th,
+.prose-article td {
+  border: 1px solid var(--color-border);
+  padding: 0.5em 0.75em;
+  text-align: left;
+}
+.prose-article th { background: var(--color-bg); font-weight: 600; }
+
+/* The opening "hook" callout — every lesson/challenge starts here. */
 .prose-article .hook {
-  font-family: var(--font-sans), sans-serif;
+  font-family: var(--font-sans);
   font-style: normal;
-  border-left: 3px solid var(--color-accent);
-  background: var(--color-accent-subtle);
+  font-size: 0.98rem;
+  line-height: 1.6;
+  border-left: 3px solid var(--color-indigo);
+  background: var(--color-indigo-soft);
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
   padding: 1.1em 1.4em;
   margin: 1.5em 0 2em;
 }
+
+/* ============================================================================
+   Motion helpers + reduce-motion (§1.4, §8). Reduce-motion collapses every
+   animation to an instant state change; progress fills render at final value.
+   ========================================================================== */
+
+@keyframes substrate-fade-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.anim-view-enter { animation: substrate-fade-rise 180ms ease both; }
+
+@keyframes substrate-sheet-in {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+.anim-sheet-in { animation: substrate-sheet-in 280ms var(--ease-sheet) both; }
+
+@keyframes substrate-skeleton {
+  0% { opacity: 0.55; }
+  50% { opacity: 1; }
+  100% { opacity: 0.55; }
+}
+.anim-skeleton { animation: substrate-skeleton 1.4s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   *,
